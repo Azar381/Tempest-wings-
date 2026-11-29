@@ -1,17 +1,18 @@
-name: Build Tempest Wings
+name: Build Tempest Wings Editions
 
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
-    name: Compile Tempest Wings
+    name: Build Complete, Wings-only and Textures-only editions
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: Check out repository
@@ -22,35 +23,27 @@ jobs:
         shell: bash
         run: |
           ARCHIVE="tempest-wings-1.21.11.zip"
-
           if [ ! -f "$ARCHIVE" ]; then
             echo "ERROR: $ARCHIVE was not found in the repository root."
             ls -lah
             exit 1
           fi
-
           mkdir -p extracted
           unzip -q "$ARCHIVE" -d extracted
-
           WRAPPER="$(find extracted -type f -name gradlew -print -quit)"
-
           if [ -z "$WRAPPER" ]; then
-            echo "ERROR: No Gradle Wrapper (gradlew) was found in the ZIP."
+            echo "ERROR: No Gradle Wrapper was found in the ZIP."
             find extracted -maxdepth 5 -type f | sort | head -150
             exit 1
           fi
-
           PROJECT_DIR="$(dirname "$WRAPPER")"
-
           if [ ! -f "$PROJECT_DIR/build.gradle" ] && [ ! -f "$PROJECT_DIR/build.gradle.kts" ]; then
-            echo "ERROR: Found gradlew, but no build.gradle or build.gradle.kts beside it."
+            echo "ERROR: No Gradle build file found beside gradlew."
             ls -lah "$PROJECT_DIR"
             exit 1
           fi
-
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "Gradle project found: $PROJECT_DIR"
-          ls -lah "$PROJECT_DIR"
 
       - name: Fix player render-state type safely
         shell: bash
@@ -60,11 +53,9 @@ jobs:
           python3 - <<'PY'
           import os
           from pathlib import Path
-
           source = Path(os.environ['PROJECT_DIR']) / 'src/main/java/com/tempestwings/mixin/ElytraFeatureRendererMixin.java'
           if not source.is_file():
               raise SystemExit(f'ERROR: Expected mixin source was not found: {source}')
-
           code = source.read_text(encoding='utf-8')
           old_import = 'import net.minecraft.client.render.entity.state.BipedEntityRenderState;'
           new_import = old_import + chr(10) + 'import net.minecraft.client.render.entity.state.PlayerEntityRenderState;'
@@ -72,7 +63,6 @@ jobs:
               raise SystemExit('ERROR: Expected BipedEntityRenderState import was not found exactly once.')
           if 'import net.minecraft.client.render.entity.state.PlayerEntityRenderState;' not in code:
               code = code.replace(old_import, new_import, 1)
-
           old_check = 'if (WingVisibility.showing(state.id)) {'
           new_check = 'if (state instanceof PlayerEntityRenderState playerState && WingVisibility.showing(playerState.id)) {'
           if code.count(old_check) == 1:
@@ -81,11 +71,10 @@ jobs:
               print('The player render-state fix is already present.')
           else:
               raise SystemExit('ERROR: The expected visibility condition was not found exactly once; refusing to guess.')
-
           source.write_text(code, encoding='utf-8')
           print('Applied guarded PlayerEntityRenderState check.')
-          print('The mixin method descriptor and all other source files remain unchanged.')
           PY
+
       - name: Upgrade Gradle Wrapper to 9.2.0
         shell: bash
         env:
@@ -95,30 +84,21 @@ jobs:
           import os
           import re
           from pathlib import Path
-
-          properties = Path(os.environ["PROJECT_DIR"]) / "gradle" / "wrapper" / "gradle-wrapper.properties"
+          properties = Path(os.environ['PROJECT_DIR']) / 'gradle/wrapper/gradle-wrapper.properties'
           if not properties.is_file():
-              raise SystemExit(f"ERROR: Gradle wrapper properties not found: {properties}")
-
-          lines = properties.read_text(encoding="utf-8").splitlines()
-          url_index = next((i for i, line in enumerate(lines) if line.startswith("distributionUrl=")), None)
+              raise SystemExit(f'ERROR: Gradle wrapper properties not found: {properties}')
+          lines = properties.read_text(encoding='utf-8').splitlines()
+          url_index = next((i for i, line in enumerate(lines) if line.startswith('distributionUrl=')), None)
           if url_index is None:
-              raise SystemExit("ERROR: No distributionUrl entry in gradle-wrapper.properties.")
-
-          updated_url, count = re.subn(
-              r"gradle-[0-9][0-9.]*-(?:bin|all)\.zip",
-              "gradle-9.2.0-bin.zip",
-              lines[url_index],
-              count=1,
-          )
+              raise SystemExit('ERROR: distributionUrl is missing from Gradle wrapper properties.')
+          updated, count = re.subn(r'gradle-[0-9][0-9.]*-(?:bin|all)\.zip', 'gradle-9.2.0-bin.zip', lines[url_index], count=1)
           if count != 1:
-              raise SystemExit(f"ERROR: Could not update Gradle distribution URL: {lines[url_index]}")
-
-          lines[url_index] = updated_url
-          lines = [line for line in lines if not line.startswith("distributionSha256Sum=")]
-          lines.append("distributionSha256Sum=df67a32e86e3276d011735facb1535f64d0d88df84fa87521e90becc2d735444")
-          properties.write_text("\n".join(lines) + "\n", encoding="utf-8")
-          print(properties.read_text(encoding="utf-8"))
+              raise SystemExit('ERROR: Could not update the Gradle distribution URL safely.')
+          lines[url_index] = updated
+          lines = [line for line in lines if not line.startswith('distributionSha256Sum=')]
+          lines.append('distributionSha256Sum=df67a32e86e3276d011735facb1535f64d0d88df84fa87521e90becc2d735444')
+          properties.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+          print(properties.read_text(encoding='utf-8'))
           PY
 
       - name: Set up Java 21
@@ -132,16 +112,26 @@ jobs:
         with:
           cache-provider: basic
 
+      - name: Create artifact folder
+        shell: bash
+        run: mkdir -p "$GITHUB_WORKSPACE/artifacts"
 
-      - name: Build Tempest Wings
+      - name: Build Complete edition
         working-directory: ${{ steps.locate-project.outputs.project_dir }}
         shell: bash
         run: |
           chmod +x ./gradlew
           java --version
           ./gradlew --no-daemon clean build --stacktrace
+          COMPLETE_JAR="build/libs/tempest-wings-1.0.0.jar"
+          if [ ! -f "$COMPLETE_JAR" ]; then
+            echo "ERROR: Complete JAR was not generated: $COMPLETE_JAR"
+            find build/libs -maxdepth 1 -type f -print || true
+            exit 1
+          fi
+          cp "$COMPLETE_JAR" "$GITHUB_WORKSPACE/artifacts/tempest-wings-1.0.0-complete.jar"
 
-      - name: Update source README build status
+      - name: Update Complete source build note
         shell: bash
         env:
           PROJECT_DIR: ${{ steps.locate-project.outputs.project_dir }}
@@ -149,53 +139,299 @@ jobs:
           python3 - <<'PY'
           import os
           from pathlib import Path
-
           readme = Path(os.environ['PROJECT_DIR']) / 'README.md'
-          if not readme.is_file():
-              raise SystemExit(f'ERROR: Project README not found: {readme}')
-
           content = readme.read_text(encoding='utf-8')
           old = ('- Written against the 1.21.11 Yarn API from the published javadocs and **never compiled or launched here** (no\n'
                  '  network in the build sandbox). The wing math, animation and all textures were tested outside the game; if a build\n'
                  '  error or crash shows up, send it back.')
-          new = ('- The source compiles successfully with Java 21 and Gradle 9.2.0 through GitHub Actions. A successful build confirms compilation and packaging, but in-game behavior still needs to be tested on Minecraft 1.21.11.')
+          new = '- Compiles successfully with Java 21 and Gradle 9.2.0 through GitHub Actions. Runtime behavior still needs testing in Minecraft 1.21.11.'
           if old in content:
               content = content.replace(old, new, 1)
-          elif 'The source compiles successfully with Java 21 and Gradle 9.2.0 through GitHub Actions.' in content:
-              print('Project README already has current build-status wording.')
+          elif 'Compiles successfully with Java 21 and Gradle 9.2.0 through GitHub Actions.' in content:
+              print('The source README already has an updated build note.')
           else:
-              raise SystemExit('ERROR: Could not safely locate the old README build-status paragraph; refusing to alter unrelated text.')
-
+              raise SystemExit('ERROR: The original build note was not found; refusing to rewrite unrelated text.')
           readme.write_text(content, encoding='utf-8')
-          print('Updated the source README to distinguish compilation from in-game testing.')
           PY
-      - name: Package patched source archive
+
+      - name: Package Complete source archive
         shell: bash
         env:
           PROJECT_DIR: ${{ steps.locate-project.outputs.project_dir }}
         run: |
-          mkdir -p corrected-source
           PARENT_DIR="$(dirname "$PROJECT_DIR")"
           PROJECT_NAME="$(basename "$PROJECT_DIR")"
-          (cd "$PARENT_DIR" && zip -qr "$GITHUB_WORKSPACE/corrected-source/tempest-wings-1.21.11-fixed.zip" "$PROJECT_NAME" -x "$PROJECT_NAME/build/*" "$PROJECT_NAME/.gradle/*")
-          ls -lh corrected-source/
-      - name: Collect compiled JAR files
+          (cd "$PARENT_DIR" && zip -qr "$GITHUB_WORKSPACE/artifacts/tempest-wings-1.0.0-complete-source.zip" "$PROJECT_NAME" -x "$PROJECT_NAME/build/*" "$PROJECT_NAME/.gradle/*")
+
+      - name: Package Textures-only collection
         shell: bash
         env:
           PROJECT_DIR: ${{ steps.locate-project.outputs.project_dir }}
         run: |
-          mkdir -p artifacts
-          mapfile -d '' JARS < <(
-            find "$PROJECT_DIR" -type f -path '*/build/libs/*.jar' \
-              ! -name '*-dev.jar' \
-              ! -name '*-sources.jar' \
-              ! -name '*-javadoc.jar' \
-              -print0
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+          project = Path(os.environ['PROJECT_DIR'])
+          pack_root = project / 'src/main/resources/resourcepacks'
+          packs = sorted(path for path in pack_root.iterdir() if path.is_dir())
+          if len(packs) != 27:
+              raise SystemExit(f'ERROR: Expected 27 existing packs, found {len(packs)}.')
+          output = Path(os.environ['GITHUB_WORKSPACE']) / 'artifacts/tempest-wings-texture-packs-1.0.0.zip'
+          with ZipFile(output, 'w', ZIP_DEFLATED, compresslevel=9) as archive:
+              for pack in packs:
+                  if not (pack / 'pack.mcmeta').is_file():
+                      raise SystemExit(f'ERROR: Missing pack.mcmeta in {pack.name}.')
+                  for file in sorted(pack.rglob('*')):
+                      if file.is_file():
+                          archive.write(file, file.relative_to(pack_root).as_posix())
+          print(f'Packaged {len(packs)} existing resource packs.')
+          PY
+
+      - name: Prepare Wings-only source variant
+        id: wings-only
+        shell: bash
+        env:
+          PROJECT_DIR: ${{ steps.locate-project.outputs.project_dir }}
+        run: |
+          WINGS_DIR="$GITHUB_WORKSPACE/variants/wings-only/tempest-wings"
+          mkdir -p "$(dirname "$WINGS_DIR")"
+          cp -a "$PROJECT_DIR" "$WINGS_DIR"
+          rm -rf "$WINGS_DIR/build" "$WINGS_DIR/.gradle"
+          echo "wings_dir=$WINGS_DIR" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import shutil
+          from pathlib import Path
+          root = Path(os.environ['GITHUB_WORKSPACE']) / 'variants/wings-only/tempest-wings'
+
+          def replace_once(path: Path, old: str, new: str) -> None:
+              content = path.read_text(encoding='utf-8')
+              if content.count(old) != 1:
+                  raise SystemExit(f'ERROR: Expected exactly one matching section in {path}; refusing to guess.')
+              path.write_text(content.replace(old, new, 1), encoding='utf-8')
+
+          client = root / 'src/main/java/com/tempestwings/TempestWingsClient.java'
+          replace_once(client, '        TexturePacks.registerAll();\n', '')
+
+          screen = root / 'src/main/java/com/tempestwings/WingsScreen.java'
+          replace_once(
+              screen,
+              '        WINGS("Wings"), EFFECTS("Effects"), VISUALS("Visuals"), RESOURCES("Resources"),\n        KEYBINDS("Keybinds"), INTERFACE("Interface");',
+              '        WINGS("Wings"), EFFECTS("Effects"), VISUALS("Visuals"),\n        KEYBINDS("Keybinds"), INTERFACE("Interface");'
           )
-          if [ "${#JARS[@]}" -eq 0 ]; then
-            echo "ERROR: The build finished, but no production JAR was found."
-            find "$PROJECT_DIR" -type d -name libs -print
+          replace_once(screen, '    private boolean packsDirty;\n', '')
+          replace_once(screen, '        if (packsDirty) {\n            packsDirty = false;\n            TexturePacks.apply();\n        }\n', '')
+
+          content = screen.read_text(encoding='utf-8')
+          start = '        List<Row> res = new ArrayList<>();\n'
+          end = '        pages.put(Page.RESOURCES, res);\n'
+          if content.count(start) != 1 or content.count(end) != 1 or content.index(start) > content.index(end):
+              raise SystemExit('ERROR: Could not isolate the existing Resources page safely.')
+          first = content.index(start)
+          last = content.index(end, first) + len(end)
+          content = content[:first] + content[last:]
+          content = content.replace(
+              'Pages: Wings, Effects, Visuals, Resources (texture\n * packs), Keybinds and Interface.',
+              'Pages: Wings, Effects, Visuals, Keybinds and Interface.'
+          )
+          screen.write_text(content, encoding='utf-8')
+
+          (root / 'src/main/java/com/tempestwings/TexturePacks.java').unlink()
+          shutil.rmtree(root / 'src/main/resources/resourcepacks')
+          pack_builder = root / 'tools/build_packs.py'
+          if pack_builder.exists():
+              pack_builder.unlink()
+          tex_tools = root / 'tools/tex'
+          if tex_tools.exists():
+              shutil.rmtree(tex_tools)
+
+          metadata = root / 'src/main/resources/fabric.mod.json'
+          data = json.loads(metadata.read_text(encoding='utf-8'))
+          data['description'] = 'Client-side animated wings with a configurable menu, styles and wing effects. Right Alt opens the menu; R summons the wings.'
+          metadata.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
+
+          readme = root / 'README.md'
+          content = readme.read_text(encoding='utf-8')
+          content, intro_count = re.subn(
+              r'A floating menu on \*\*Right Alt\*\* controls everything, and 27 built-in\ntexture packs.*?can be picked per category\.',
+              'A floating menu on **Right Alt** controls wing styles, animation and visual settings.',
+              content,
+              count=1,
+              flags=re.S,
+          )
+          if intro_count != 1:
+              raise SystemExit('ERROR: Could not update the Wings-only README introduction.')
+
+          content, removed = re.subn(r'- \*\*Resources\*\*:.*?(?=- \*\*Keybinds\*\*:)', '', content, flags=re.S)
+          if removed != 1:
+              raise SystemExit(f'ERROR: Expected one Resources section in the project README, found {removed}.')
+          content = content.replace(
+              '`config/tempestwings.properties`. The packs also show up in Options > Resource Packs too.',
+              '`config/tempestwings.properties`.'
+          )
+          content = content.replace(
+              "- `MotionBlurHud` draws the streaks through Fabric's HUD API. `TexturePacks` registers the packs in\n  `src/main/resources/resourcepacks/` with Fabric API's `ResourceLoader.registerBuiltinPack` and switches them in the menu.",
+              "- `MotionBlurHud` draws the streaks through Fabric's HUD API."
+          )
+          start = '## Textures\n'
+          end = '## Known limits\n'
+          if content.count(start) != 1 or content.count(end) != 1:
+              raise SystemExit('ERROR: Could not update the existing texture section safely.')
+          first = content.index(start)
+          last = content.index(end, first)
+          wing_textures = (
+              '## Wing textures\n\n'
+              '- Wing textures and menu thumbnails are included under `src/main/resources/assets/tempestwings/textures/wings/`.\n'
+              '- `tools/gen_parts.py`, `gen_textures.py` and `make_icons.py` generate the existing wing art and thumbnails.\n\n'
+          )
+          content = content[:first] + wing_textures + content[last:]
+          content = content.replace(
+              '- Written against the 1.21.11 Yarn API from the published javadocs and **never compiled or launched here** (no\n'
+              '  network in the build sandbox). The wing math, animation and all textures were tested outside the game; if a build\n'
+              '  error or crash shows up, send it back.',
+              '- Compiles with Java 21 and Gradle 9.2.0 through GitHub Actions. Runtime behavior still needs testing in Minecraft 1.21.11.'
+          )
+          content = re.sub(r'- Spears:.*\n', '', content)
+          content = re.sub(r'- The Trident icon changes.*\n', '', content)
+          readme.write_text(content, encoding='utf-8')
+
+          references = [
+              str(path) for path in (root / 'src/main/java').rglob('*.java')
+              if 'TexturePacks' in path.read_text(encoding='utf-8')
+          ]
+          if references:
+              raise SystemExit('ERROR: Wings-only Java source still references TexturePacks.')
+          if (root / 'src/main/resources/resourcepacks').exists():
+              raise SystemExit('ERROR: Resource pack folders remain in Wings-only source.')
+          print('Wings-only source prepared; existing wing features and wing textures were retained.')
+          PY
+
+      - name: Build Wings-only edition
+        working-directory: ${{ steps.wings-only.outputs.wings_dir }}
+        shell: bash
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon clean build --stacktrace
+          WINGS_JAR="build/libs/tempest-wings-1.0.0.jar"
+          if [ ! -f "$WINGS_JAR" ]; then
+            echo "ERROR: Wings-only JAR was not generated: $WINGS_JAR"
+            find build/libs -maxdepth 1 -type f -print || true
             exit 1
           fi
-          for JAR in "${JARS[@]}"; do cp "$JAR" artifacts/; done
-          ls -lh artifacts/
+          cp "$WINGS_JAR" "$GITHUB_WORKSPACE/artifacts/tempest-wings-1.0.0-wings-only.jar"
+
+      - name: Package Wings-only source archive
+        shell: bash
+        env:
+          WINGS_DIR: ${{ steps.wings-only.outputs.wings_dir }}
+        run: |
+          PARENT_DIR="$(dirname "$WINGS_DIR")"
+          PROJECT_NAME="$(basename "$WINGS_DIR")"
+          (cd "$PARENT_DIR" && zip -qr "$GITHUB_WORKSPACE/artifacts/tempest-wings-1.0.0-wings-only-source.zip" "$PROJECT_NAME" -x "$PROJECT_NAME/build/*" "$PROJECT_NAME/.gradle/*")
+
+      - name: Verify all three editions
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+
+          artifacts = Path(os.environ['GITHUB_WORKSPACE']) / 'artifacts'
+          complete_jar = artifacts / 'tempest-wings-1.0.0-complete.jar'
+          wings_jar = artifacts / 'tempest-wings-1.0.0-wings-only.jar'
+          texture_zip = artifacts / 'tempest-wings-texture-packs-1.0.0.zip'
+          complete_source = artifacts / 'tempest-wings-1.0.0-complete-source.zip'
+          wings_source = artifacts / 'tempest-wings-1.0.0-wings-only-source.zip'
+
+          for path in (complete_jar, wings_jar, texture_zip, complete_source, wings_source):
+              if not path.is_file() or path.stat().st_size == 0:
+                  raise SystemExit(f'ERROR: Missing or empty output: {path.name}')
+
+          with ZipFile(complete_jar) as archive:
+              names = archive.namelist()
+              roots = {PurePosixPath(name).parts[1] for name in names if name.startswith('resourcepacks/') and len(PurePosixPath(name).parts) > 2}
+              if len(roots) != 27:
+                  raise SystemExit(f'ERROR: Complete JAR should contain 27 built-in packs; found {len(roots)}.')
+              if not any(name.startswith('assets/tempestwings/textures/wings/') for name in names):
+                  raise SystemExit('ERROR: Complete JAR is missing existing wing textures.')
+
+          with ZipFile(wings_jar) as archive:
+              names = archive.namelist()
+              if any(name.startswith('resourcepacks/') for name in names):
+                  raise SystemExit('ERROR: Wings-only JAR still contains resource packs.')
+              if not any(name.startswith('assets/tempestwings/textures/wings/') for name in names):
+                  raise SystemExit('ERROR: Wings-only JAR is missing existing wing textures.')
+
+          with ZipFile(texture_zip) as archive:
+              names = archive.namelist()
+              roots = {PurePosixPath(name).parts[0] for name in names if len(PurePosixPath(name).parts) > 1}
+              missing_metadata = [root for root in roots if root + '/pack.mcmeta' not in names]
+              if len(roots) != 27 or missing_metadata:
+                  raise SystemExit(f'ERROR: Texture-only ZIP validation failed. Packs={len(roots)}, missing metadata={missing_metadata}')
+
+          with ZipFile(complete_source) as archive:
+              names = archive.namelist()
+              count = sum(1 for name in names if name.endswith('/pack.mcmeta') and '/src/main/resources/resourcepacks/' in name)
+              if count != 27:
+                  raise SystemExit(f'ERROR: Complete source archive should contain 27 packs; found {count}.')
+          with ZipFile(wings_source) as archive:
+              names = archive.namelist()
+              if any('/src/main/resources/resourcepacks/' in name for name in names):
+                  raise SystemExit('ERROR: Wings-only source still contains resource-pack folders.')
+              if any(name.endswith('/TexturePacks.java') for name in names):
+                  raise SystemExit('ERROR: Wings-only source still contains the pack registry.')
+
+          print('Validation passed: Complete (27 packs), Wings-only (no packs), Textures-only (27 packs).')
+          for path in sorted(artifacts.iterdir()):
+              print(f'{path.name}: {path.stat().st_size:,} bytes')
+          PY
+
+      - name: Upload all edition files as workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: tempest-wings-1.0.0-editions
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish Tempest Wings v1.0.2 release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v1.0.2
+          name: Tempest Wings v1.0.2 - Three Editions
+          target_commitish: main
+          draft: false
+          prerelease: false
+          make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: |
+            artifacts/tempest-wings-1.0.0-complete.jar
+            artifacts/tempest-wings-1.0.0-wings-only.jar
+            artifacts/tempest-wings-texture-packs-1.0.0.zip
+            artifacts/tempest-wings-1.0.0-complete-source.zip
+            artifacts/tempest-wings-1.0.0-wings-only-source.zip
+          body: |
+            ## Tempest Wings v1.0.2 - Three Editions
+
+            Three builds separated from the original project without adding new features or assets.
+
+            ### Complete edition
+            tempest-wings-1.0.0-complete.jar includes the complete existing mod, all wing styles and animations, the menu, visual options, and all 27 built-in texture packs.
+
+            ### Wings-only edition
+            tempest-wings-1.0.0-wings-only.jar includes the existing wing code, styles, animations, wing textures, menu, keybinds and visual options. It removes only the built-in resource-pack feature and its Resources menu page.
+
+            ### Textures-only collection
+            tempest-wings-texture-packs-1.0.0.zip contains all 27 existing resource packs as separate folders. Extract it into the Minecraft resourcepacks folder, then enable the packs in Options > Resource Packs.
+
+            Matching Complete and Wings-only source archives are included.
+
+            Do not install both mod JARs at once. They share the same mod ID. The Complete edition already includes all 27 texture packs; use the separate texture collection with the Wings-only edition.
+
+            Build: Java 21, Gradle 9.2.0, Minecraft 1.21.11. Compilation succeeded; in-game testing is still recommended.
