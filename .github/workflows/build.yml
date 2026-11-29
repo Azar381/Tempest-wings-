@@ -98,20 +98,6 @@ jobs:
         with:
           cache-provider: basic
 
-      # Temporary inspection step: print only the mixin and visibility helper so the fix can be reviewed safely.
-      - name: Inspect wing visibility code
-        shell: bash
-        env:
-          PROJECT_DIR: ${{ steps.locate-project.outputs.project_dir }}
-        run: |
-          echo "===== ElytraFeatureRendererMixin.java ====="
-          find "$PROJECT_DIR/src/main/java" -type f -name 'ElytraFeatureRendererMixin.java' -print -exec sed -n '1,220p' {} ;
-
-          echo "===== WingVisibility helper ====="
-          find "$PROJECT_DIR/src/main/java" -type f -iname '*WingVisibility*' -print -exec sed -n '1,240p' {} ;
-
-          echo "===== Other WingVisibility references ====="
-          grep -R -n --include='*.java' 'WingVisibility' "$PROJECT_DIR/src/main/java" || true
 
       # Temporary diagnostics: inspect only the relevant source before changing behavior.
       - name: Inspect wing visibility code
