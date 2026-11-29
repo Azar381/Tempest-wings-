@@ -1,22 +1,22 @@
 # Tempest Wings
 
-A client-side Fabric mod for **Minecraft 1.21.11**, with customizable animated wings, a floating configuration menu, and optional built-in resource packs.
+A client-side Fabric mod for **Minecraft 1.21.11**, with customizable animated wings, a floating configuration menu, and optional built-in visual resource packs.
 
-The project is split into three downloads using only the existing project code and assets.
+The published downloads are split into three editions, using only the project's existing code and assets.
 
-## Downloads
+## Editions
 
-All variants are published on the [latest GitHub Release](https://github.com/Azar381/Tempest-wings-/releases/latest).
+All published files are attached to the [latest GitHub Release](https://github.com/Azar381/Tempest-wings-/releases/latest).
 
-| Variant | File | Includes |
+| Edition | File | Includes |
 |---|---|---|
-| **Full** | `tempest-wings-1.0.0-full.jar` | The original wings mod, wing styles and animations, menu, existing visual options, and all 27 built-in resource packs. |
-| **Wings only** | `tempest-wings-1.0.0-wings-only.jar` | The wings mod, wing textures, styles, animations, menu, keybinds, and existing visual options. The built-in resource packs and Resources menu are removed. |
-| **Textures only** | `tempest-wings-texture-packs-1.0.0.zip` | All 27 existing resource packs, as separate folders ready to extract into Minecraft's `resourcepacks` folder. |
+| **Complete** | `tempest-wings-1.0.0-complete.jar` | The wings mod, its existing menu and visual options, and 24 existing built-in visual packs. |
+| **Wings only** | `tempest-wings-1.0.0-wings-only.jar` | Wing styles, animations, wing textures, menu, keybinds and existing visual options. The built-in resource packs and Resources menu page are removed. |
+| **Textures only** | `tempest-wings-texture-packs-1.0.0.zip` | The same 24 existing visual packs as separate folders, ready to extract into Minecraft's `resourcepacks` folder. |
 
-The release also includes the corresponding Full and Wings-only source archives.
+The release also includes the corresponding Complete and Wings-only source archives. One category from the original resource-pack collection is not included in these published editions.
 
-**Important:** Install either the Full JAR or the Wings-only JAR, not both. They share the same Minecraft mod ID. The standalone texture-pack collection is best paired with the Wings-only JAR; the Full JAR already contains those packs.
+**Important:** Install either the Complete JAR or the Wings-only JAR, not both. They share the same Minecraft mod ID. The standalone texture collection can be used with the Wings-only JAR; the Complete edition already contains its visual packs.
 
 ## Requirements
 
@@ -49,19 +49,13 @@ Controls can be changed from the **Keybinds** section of the menu.
 
 1. Download `tempest-wings-texture-packs-1.0.0.zip` from the release.
 2. Open your Minecraft instance's `.minecraft/resourcepacks` folder.
-3. Extract the ZIP directly into that folder. It contains the 27 pack folders.
+3. Extract the ZIP directly into that folder. It contains the 24 separate pack folders.
 4. Launch Minecraft and enable the packs you want under **Options → Resource Packs**.
 
-The Full JAR already registers the same packs as built-ins, so you do not need the separate texture ZIP when using Full.
+The Complete edition already has these visual packs built in, so the separate ZIP is optional when using it.
 
 ## Building from source
 
-Use **JDK 21**. The repository's GitHub Actions workflow builds both mod JAR variants with Gradle 9.2.0 and packages the texture-only collection from the existing resource-pack folders.
+Use **JDK 21**. The GitHub Actions workflow builds both mod editions with Gradle 9.2.0 and packages the texture-only collection from the existing resource-pack folders.
 
 A successful Gradle build confirms compilation and packaging; it does not verify every visual effect, mixin, or animation at runtime. In-game testing is still recommended.
-
-## Testing notes
-
-- The motion effect is a HUD streak overlay, not true previous-frame motion blur.
-- Some item and overlay display options depend on mixins. If an option does not work in-game, it may need a Minecraft 1.21.11 rendering-hook adjustment.
-- The Wings-only build removes built-in resource packs and their menu page; it retains the existing wing features and other existing visual controls.
