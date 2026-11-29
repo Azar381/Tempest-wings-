@@ -52,6 +52,40 @@ jobs:
           echo "Gradle project found: $PROJECT_DIR"
           ls -lah "$PROJECT_DIR"
 
+      - name: Fix player render-state type safely
+        shell: bash
+        env:
+          PROJECT_DIR: ${{ steps.locate-project.outputs.project_dir }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          source = Path(os.environ['PROJECT_DIR']) / 'src/main/java/com/tempestwings/mixin/ElytraFeatureRendererMixin.java'
+          if not source.is_file():
+              raise SystemExit(f'ERROR: Expected mixin source was not found: {source}')
+
+          code = source.read_text(encoding='utf-8')
+          old_import = 'import net.minecraft.client.render.entity.state.BipedEntityRenderState;'
+          new_import = old_import + '\\nimport net.minecraft.client.render.entity.state.PlayerEntityRenderState;'
+          if code.count(old_import) != 1:
+              raise SystemExit('ERROR: Expected BipedEntityRenderState import was not found exactly once.')
+          if 'import net.minecraft.client.render.entity.state.PlayerEntityRenderState;' not in code:
+              code = code.replace(old_import, new_import, 1)
+
+          old_check = 'if (WingVisibility.showing(state.id)) {'
+          new_check = 'if (state instanceof PlayerEntityRenderState playerState && WingVisibility.showing(playerState.id)) {'
+          if code.count(old_check) == 1:
+              code = code.replace(old_check, new_check, 1)
+          elif code.count(new_check) == 1:
+              print('The player render-state fix is already present.')
+          else:
+              raise SystemExit('ERROR: The expected visibility condition was not found exactly once; refusing to guess.')
+
+          source.write_text(code, encoding='utf-8')
+          print('Applied guarded PlayerEntityRenderState check.')
+          print('The mixin method descriptor and all other source files remain unchanged.')
+          PY
       - name: Upgrade Gradle Wrapper to 9.2.0
         shell: bash
         env:
@@ -99,25 +133,6 @@ jobs:
           cache-provider: basic
 
 
-      # Temporary diagnostics: inspect only the relevant source before changing behavior.
-      - name: Inspect wing visibility code
-        shell: bash
-        env:
-          PROJECT_DIR: ${{ steps.locate-project.outputs.project_dir }}
-        run: |
-          SOURCE_DIR="$PROJECT_DIR/src/main/java"
-          echo "===== ElytraFeatureRendererMixin.java ====="
-          MIXIN="$(find "$SOURCE_DIR" -type f -name 'ElytraFeatureRendererMixin.java' -print -quit)"
-          if [ -n "$MIXIN" ]; then sed -n '1,240p' "$MIXIN"; else echo "Mixin source not found."; fi
-          echo "===== WingVisibility helper source ====="
-          while IFS= read -r FILE; do
-            echo "--- $FILE ---"
-            sed -n '1,240p' "$FILE"
-          done < <(find "$SOURCE_DIR" -type f -iname '*WingVisibility*.java' -print)
-          echo "===== All WingVisibility references ====="
-          grep -R -n --include='*.java' 'WingVisibility' "$SOURCE_DIR" || true
-          echo "===== Mixin configuration references ====="
-          grep -R -n --include='*.json' 'ElytraFeatureRendererMixin' "$PROJECT_DIR/src/main/resources" || true
       - name: Build Tempest Wings
         working-directory: ${{ steps.locate-project.outputs.project_dir }}
         shell: bash
@@ -126,6 +141,16 @@ jobs:
           java --version
           ./gradlew --no-daemon clean build --stacktrace
 
+      - name: Package patched source archive
+        shell: bash
+        env:
+          PROJECT_DIR: ${{ steps.locate-project.outputs.project_dir }}
+        run: |
+          mkdir -p corrected-source
+          PARENT_DIR="$(dirname "$PROJECT_DIR")"
+          PROJECT_NAME="$(basename "$PROJECT_DIR")"
+          (cd "$PARENT_DIR" && zip -qr "$GITHUB_WORKSPACE/corrected-source/tempest-wings-1.21.11-fixed.zip" "$PROJECT_NAME" -x "$PROJECT_NAME/build/*" "$PROJECT_NAME/.gradle/*")
+          ls -lh corrected-source/
       - name: Collect compiled JAR files
         shell: bash
         env:
@@ -147,6 +172,13 @@ jobs:
           for JAR in "${JARS[@]}"; do cp "$JAR" artifacts/; done
           ls -lh artifacts/
 
+      - name: Upload corrected Tempest Wings source
+        uses: actions/upload-artifact@v7
+        with:
+          name: tempest-wings-fixed-source
+          path: corrected-source/tempest-wings-1.21.11-fixed.zip
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload Tempest Wings JAR
         uses: actions/upload-artifact@v7
         with:
