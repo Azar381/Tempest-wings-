@@ -60,16 +60,18 @@ jobs:
           ls -lah "$PROJECT_DIR"
 
       # 3. Set up Java.
-      # Tempest Wings was previously built with Java 25.
-      - name: Set up Java 25
+      # Minecraft 1.21.11 uses Java 21; this also matches the Gradle 8.14.3 wrapper.
+      - name: Set up Java 21
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: '21'
 
       # 4. Configure Gradle and its dependency cache.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
 
       # 5. Build the mod using the project's own Gradle Wrapper.
       - name: Build Tempest Wings
