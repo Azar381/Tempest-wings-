@@ -1,0 +1,119 @@
+name: Build Tempest Wings
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compile Tempest Wings
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      # 1. Download the repository.
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      # 2. Extract the uploaded project archive and locate its Gradle project.
+      - name: Extract project ZIP
+        id: locate-project
+        shell: bash
+        run: |
+          ARCHIVE="tempest-wings-1.21.11.zip"
+
+          if [ ! -f "$ARCHIVE" ]; then
+            echo "ERROR: $ARCHIVE was not found in the repository root."
+            echo "Files currently in the repository:"
+            ls -lah
+            exit 1
+          fi
+
+          mkdir -p extracted
+          unzip -q "$ARCHIVE" -d extracted
+
+          WRAPPER="$(find extracted -type f -name gradlew -print -quit)"
+
+          if [ -z "$WRAPPER" ]; then
+            echo "ERROR: No Gradle Wrapper (gradlew) was found in the ZIP."
+            echo "The archive may not contain the complete Gradle project."
+            find extracted -maxdepth 5 -type f | sort | head -150
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$WRAPPER")"
+
+          if [ ! -f "$PROJECT_DIR/build.gradle" ] && [ ! -f "$PROJECT_DIR/build.gradle.kts" ]; then
+            echo "ERROR: Found gradlew, but no build.gradle or build.gradle.kts beside it."
+            echo "Detected folder: $PROJECT_DIR"
+            ls -lah "$PROJECT_DIR"
+            exit 1
+          fi
+
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+
+          echo "Gradle project found: $PROJECT_DIR"
+          echo "Project files:"
+          ls -lah "$PROJECT_DIR"
+
+      # 3. Set up Java.
+      # Tempest Wings was previously built with Java 25.
+      - name: Set up Java 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      # 4. Configure Gradle and its dependency cache.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      # 5. Build the mod using the project's own Gradle Wrapper.
+      - name: Build Tempest Wings
+        working-directory: ${{ steps.locate-project.outputs.project_dir }}
+        shell: bash
+        run: |
+          chmod +x ./gradlew
+          java --version
+          ./gradlew --no-daemon clean build --stacktrace
+
+      # 6. Collect production JAR files, excluding development and source JARs.
+      - name: Collect compiled JAR files
+        shell: bash
+        env:
+          PROJECT_DIR: ${{ steps.locate-project.outputs.project_dir }}
+        run: |
+          mkdir -p artifacts
+
+          mapfile -d '' JARS < <(
+            find "$PROJECT_DIR" -type f -path '*/build/libs/*.jar' \
+              ! -name '*-dev.jar' \
+              ! -name '*-sources.jar' \
+              ! -name '*-javadoc.jar' \
+              -print0
+          )
+
+          if [ "${#JARS[@]}" -eq 0 ]; then
+            echo "ERROR: The build finished, but no production JAR was found."
+            find "$PROJECT_DIR" -type d -name libs -print
+            exit 1
+          fi
+
+          for JAR in "${JARS[@]}"; do
+            cp "$JAR" artifacts/
+          done
+
+          echo "JAR files ready for download:"
+          ls -lh artifacts/
+
+      # 7. Publish the JAR files as a downloadable workflow artifact.
+      - name: Upload Tempest Wings JAR
+        uses: actions/upload-artifact@v7
+        with:
+          name: tempest-wings-jar
+          path: artifacts/*.jar
+          if-no-files-found: error
+          retention-days: 7
