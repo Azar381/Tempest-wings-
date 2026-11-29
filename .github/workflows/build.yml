@@ -67,7 +67,7 @@ jobs:
 
           code = source.read_text(encoding='utf-8')
           old_import = 'import net.minecraft.client.render.entity.state.BipedEntityRenderState;'
-          new_import = old_import + '\\nimport net.minecraft.client.render.entity.state.PlayerEntityRenderState;'
+          new_import = old_import + chr(10) + 'import net.minecraft.client.render.entity.state.PlayerEntityRenderState;'
           if code.count(old_import) != 1:
               raise SystemExit('ERROR: Expected BipedEntityRenderState import was not found exactly once.')
           if 'import net.minecraft.client.render.entity.state.PlayerEntityRenderState;' not in code:
