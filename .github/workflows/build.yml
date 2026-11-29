@@ -199,18 +199,3 @@ jobs:
           fi
           for JAR in "${JARS[@]}"; do cp "$JAR" artifacts/; done
           ls -lh artifacts/
-
-      - name: Upload corrected Tempest Wings source
-        uses: actions/upload-artifact@v7
-        with:
-          name: tempest-wings-fixed-source
-          path: corrected-source/tempest-wings-1.21.11-fixed.zip
-          if-no-files-found: error
-          retention-days: 7
-      - name: Upload Tempest Wings JAR
-        uses: actions/upload-artifact@v7
-        with:
-          name: tempest-wings-jar
-          path: artifacts/*.jar
-          if-no-files-found: error
-          retention-days: 7
