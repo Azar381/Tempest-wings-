@@ -1,15 +1,8 @@
 # Tempest Wings
 
-A client-side Fabric mod for **Minecraft 1.21.11** focused on customizable, animated wings and an in-game configuration menu.
+A client-side Fabric project for **Minecraft 1.21.11**, focused on customizable, animated wings and an in-game configuration menu.
 
 > **Build status:** The project has successfully compiled with Java 21 and Gradle 9.2.0 through GitHub Actions. In-game testing is still required to verify runtime behavior.
-
-## Requirements
-
-- Minecraft **1.21.11**
-- Fabric Loader **0.18.1**
-- Fabric API **0.141.6+1.21.11**
-- Java **21**
 
 ## Default controls
 
@@ -35,48 +28,10 @@ Controls can be changed from the **Keybinds** section of the menu.
 
 Open the floating menu with **Right Alt**. The panel can be moved by dragging its top bar.
 
-The menu includes wing enable/disable, style selection, reveal replay, size, flap-speed controls, visual effects, searchable settings, configurable keybinds, interface themes, accent color, opacity, and saved settings.
+The menu includes wing enable/disable, style selection, reveal replay, size, flap-speed controls, searchable settings, configurable keybinds, interface themes, accent color, opacity, and saved settings.
 
-## Other visual settings
+## Project status
 
-The project also includes optional client-side visual adjustments for display effects and item presentation. Some options use mixins that target Minecraft rendering methods, so their behavior should be checked in-game on the target Minecraft version.
+The project targets Minecraft 1.21.11 with Fabric. The successful GitHub Actions build confirms that the source compiles and packages. It does not verify every visual feature, mixin, or animation at runtime.
 
-## Installation notes
-
-This is a client-side mod for a Fabric installation. Use matching Minecraft 1.21.11, Fabric Loader, and Fabric API versions. Place the compiled mod JAR in the client instance's `mods` folder.
-
-## Building from source
-
-Use **JDK 21**.
-
-On Linux or macOS:
-
-```bash
-chmod +x ./gradlew
-./gradlew build
-```
-
-On Windows:
-
-```bat
-gradlew.bat build
-```
-
-The compiled mod JAR is written to `build/libs/`.
-
-The GitHub Actions workflow builds the project with Gradle 9.2.0. A successful build confirms compilation and packaging; it does not replace testing in an actual Minecraft client.
-
-## Project layout
-
-```text
-src/main/java/       Java source code
-src/main/resources/  Fabric metadata, mixin config and assets
-tools/               Asset-generation scripts
-gradle/              Gradle Wrapper files
-```
-
-## Testing notes
-
-- The motion effect is a HUD streak overlay, not true previous-frame motion blur.
-- Some item and overlay display options depend on mixins. If a particular option does not work in-game, it may need a Minecraft 1.21.11 rendering-hook adjustment.
-- A successful Gradle build does **not** verify every visual feature, mixin, or animation at runtime.
+Runtime testing in a Minecraft client is still recommended before treating all behavior as verified.
