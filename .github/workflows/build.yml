@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -141,6 +141,34 @@ jobs:
           java --version
           ./gradlew --no-daemon clean build --stacktrace
 
+      - name: Update source README build status
+        shell: bash
+        env:
+          PROJECT_DIR: ${{ steps.locate-project.outputs.project_dir }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          readme = Path(os.environ['PROJECT_DIR']) / 'README.md'
+          if not readme.is_file():
+              raise SystemExit(f'ERROR: Project README not found: {readme}')
+
+          content = readme.read_text(encoding='utf-8')
+          old = ('- Written against the 1.21.11 Yarn API from the published javadocs and **never compiled or launched here** (no\n'
+                 '  network in the build sandbox). The wing math, animation and all textures were tested outside the game; if a build\n'
+                 '  error or crash shows up, send it back.')
+          new = ('- The source compiles successfully with Java 21 and Gradle 9.2.0 through GitHub Actions. A successful build confirms compilation and packaging, but in-game behavior still needs to be tested on Minecraft 1.21.11.')
+          if old in content:
+              content = content.replace(old, new, 1)
+          elif 'The source compiles successfully with Java 21 and Gradle 9.2.0 through GitHub Actions.' in content:
+              print('Project README already has current build-status wording.')
+          else:
+              raise SystemExit('ERROR: Could not safely locate the old README build-status paragraph; refusing to alter unrelated text.')
+
+          readme.write_text(content, encoding='utf-8')
+          print('Updated the source README to distinguish compilation from in-game testing.')
+          PY
       - name: Package patched source archive
         shell: bash
         env:
@@ -186,3 +214,34 @@ jobs:
           path: artifacts/*.jar
           if-no-files-found: error
           retention-days: 7
+
+      # Publish the compiled mod and corrected source archive as a GitHub Release.
+      - name: Publish Tempest Wings v1.0.0 release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v1.0.0
+          name: Tempest Wings v1.0.0
+          target_commitish: main
+          draft: false
+          prerelease: false
+          make_latest: true
+          fail_on_unmatched_files: true
+          files: |
+            artifacts/tempest-wings-1.0.0.jar
+            corrected-source/tempest-wings-1.21.11-fixed.zip
+          body: |
+            ## Tempest Wings v1.0.0
+
+            First compiled release for Fabric on Minecraft 1.21.11.
+
+            ### Included files
+            - `tempest-wings-1.0.0.jar` — compiled client-side mod.
+            - `tempest-wings-1.21.11-fixed.zip` — corrected source project used for this build.
+
+            ### Build environment
+            - Java 21
+            - Gradle 9.2.0
+            - Fabric Loom 1.14.x
+
+            The project compiles successfully. In-game testing is still recommended; successful compilation does not verify every runtime visual or mixin.
